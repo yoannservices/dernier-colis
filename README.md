@@ -1,4 +1,4 @@
-# Kukirin (Kuki City)
+# Dernier Colis (ancien nom : Kukirin)
 
 Jeu 3D de trottinette électrique en ville : livraisons, quêtes et garage.
 
@@ -22,19 +22,19 @@ Jeu 3D de trottinette électrique en ville : livraisons, quêtes et garage.
 | Espace | Frein arrière : drift en virage, à tenir à l’accélérateur |
 | E | Garage |
 | T | Téléphone |
-| C / M / Tab | Caméra / carte / quêtes et aide |
+| C / M / Tab | Caméra / carte (onglet Courses) / commandes du téléphone |
 | Clic + glisser | Tourner la caméra autour de la trottinette (vue 3e personne) |
 | Échap | Pause |
 
 ## Lancer en local
 
-Aucune installation : ouvrez `index.html` dans un navigateur, ou servez le dossier :
+Aucune installation : ouvrez `index.html` dans un navigateur, ou servez le dossier `web/` :
 
 ```bash
-python -m http.server 8000
+npx --yes http-server . -p 5180 -c-1 -o
 ```
 
-puis allez sur http://localhost:8000 (dans le dossier `web/` de Mes Projets : http://localhost:8000/loisirs/kukirin/).
+puis http://localhost:5180/loisirs/kukirin/
 
 ## Structure
 
@@ -58,6 +58,7 @@ Fait partie de [Mes Projets](https://yoannservices.github.io/) · [Portfolio](ht
 Résumé de ce que fait le code, tenu à jour à chaque modification : le lire suffit pour vérifier une information sans relire tout le jeu.
 
 - **Code** : un seul fichier `js/main.js` (script classique) + `assets/building-kit.js`, chargés par `three-compat.js`.
+- **DA** : application de coursier sobre. Accueil = titre, trois lignes (solde, livraisons, distance totale si la sauvegarde en a), Jouer ; fond = ville 3D. Téléphone noir mat (overlays `#ovStart`, `#ovPhone`) : onglets Commandes, Messages, Courses, Compte, Atelier, Réglages. Vert désaturé réservé à l’action principale et aux sélections. HUD : chips sombres (solde, batterie, pause, étoiles) et bandeau de course `#bikePhone`, masqué sans course. Bilans = tickets de caisse (`.ticket`). Polices : Barlow et IBM Plex Mono. Fichiers : `index.html`, `style.css`, `js/main.js`.
 - **Trottinette du joueur** (`rebuildPlayer`) : le modèle procédural est purgé (pilote et compteur gardés) et remplacé par un vrai modèle :
   - toutes sauf la G6 : `tier-scooter.glb` (Niilo Poutanen, CC-BY), `fitGLB(1.3, π)`, échelle k = (front − rear) / 0,97 pour poser ses roues (z = +0,49 / −0,48) sur les cotes de `SCOOTER_DESIGNS` ;
   - G6 : `kukirin-g25.glb` (Kukirin G25 Pro, photogrammétrie d'un bloc, 8,9 Mo, chargé seulement quand la G6 est choisie), `fitGLB(1.3, 0)`, essieux mesurés aux points de contact au sol (y < 0,015, |x| < 0,06).

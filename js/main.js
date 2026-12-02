@@ -1462,9 +1462,19 @@ function stepOfficers(dt){
 
 /* ---------- événements ---------- */
 const toastBox=$('#toasts');
+/* messages : notifications qui glissent ; chaque notification est aussi une bulle de la Discussion du téléphone */
+const CHAT=[{who:'Frimbo',txt:'Bienvenue livreur. Les commandes et les messages du dispatch arrivent ici.',kind:''}];
+let menuTab='quetes',garTab='boutique',phoneMode='',phSet=false,garageName='',resetArm=false,QS=null;
+/* réglages partagés (qualité, ombres, distance, guidage) : assets/quality.js, chargé une fois, initialise aussi window.GameSettings */
+import(new URL('../../assets/quality.js',location.href).href).then(m=>{QS=m}).catch(e=>console.warn('Réglages non chargés',e));
+function chatMsg(txt,kind){
+  CHAT.push({who:'Dispatch',txt,kind:kind||''});if(CHAT.length>40)CHAT.shift();
+  if(!$('#ovPhone').hidden&&menuTab==='chat'&&!phSet)renderPhone();
+}
 function toast(txt,kind){
   const d=document.createElement('div');d.className='toast '+(kind||'');d.textContent=txt;toastBox.appendChild(d);
   while(toastBox.children.length>4)toastBox.removeChild(toastBox.firstChild);
+  chatMsg(txt,kind);
   setTimeout(()=>{d.style.transition='opacity .4s';d.style.opacity='0';setTimeout(()=>d.remove(),420)},3600);
 }
 const QEV=[]; // file d'événements de quêtes
@@ -2001,11 +2011,6 @@ function questRows(list){
   return list.map(q=>{const d=questDef(q.id);if(!d)return'';
     return `<div class="qrow ${q.done?'done':''}"><div class="r"><span>${d.txt}</span><span class="price">${q.done?'Fait':'+'+fmtEur(d.rw)}</span></div><div class="bar"><i style="width:${Math.min(100,q.p/d.n*100)}%"></i></div><div class="fine mono">${fmtQ(q,d)}</div></div>`}).join('');
 }
-let lastQHud=0;
-function updateQuestHud(){
-  const rows=SV.daily.map(q=>{const d=questDef(q.id);if(!d)return'';return `<div class="q ${q.done?'done':''}"><div class="row"><span>${d.txt}</span><span class="mono">${q.done?'✓':Math.floor(q.p/(d.unit==='m'?1000:1)*(d.unit==='m'?1:1))}</span></div><div class="bar"><i style="width:${Math.min(100,q.p/d.n*100)}%"></i></div></div>`}).join('');
-  $('#quests').innerHTML='<div class="lab">Quêtes du jour</div>'+rows;
-}
 function renderNavigationHud(){
   const el=$('#navTarget');
   if(!navTarget||navTarget.type==='delivery'){el.hidden=true;return}
@@ -2060,8 +2065,8 @@ function updateHud(dt){
     dv.hidden=false;
     dv.innerHTML=`<div class="t">${JOB.stage==='pickup'?'Récupérer le colis':'Livrer le colis'}</div><div class="d"><svg id="navArrow" viewBox="0 0 34 34" style="transform:rotate(${-rel}rad)"><path d="M17 3 L28 29 L17 23 L6 29 Z" fill="${JOB.stage==='pickup'?'#4db8ff':'#ffc83d'}"/></svg><div><div class="big">${Math.round(d)} m</div><div class="s">${JOB.stage==='drop'?'Temps : '+Math.ceil(JOB.time)+' s · '+fmtEur(JOB.pay)+' + bonus':'Paiement : '+fmtEur(JOB.pay)}</div></div></div>`;
   }else{dv.hidden=true}
+  $('#bikePhone').hidden=!JOB&&!navTarget;
   renderNavigationHud();
-  lastQHud-=dt;if(lastQHud<=0){updateQuestHud();lastQHud=0.5}
 }
 function nearGarage(){if(CR.on)return null;for(const g of GARAGES)if(Math.hypot(P.x-g.x,P.z-g.z)<12&&P.spd<9)return g;return null}
 function setNavDestination(destination){
@@ -2074,7 +2079,7 @@ function setNavDestination(destination){
 const mini=$('#mini'),mctx=mini.getContext('2d');
 function drawMini(){
   const c=mctx,Z=1.35,st=curStats(),show=st.radar||GAME.wanted>0;
-  c.clearRect(0,0,352,352);c.save();c.translate(176,176);c.rotate(P.h-Math.PI);c.scale(Z,Z);c.translate(-P.x,-P.z);
+  c.fillStyle='#17251d';c.fillRect(0,0,352,352);c.save();c.translate(176,176);c.rotate(P.h-Math.PI);c.scale(Z,Z);c.translate(-P.x,-P.z);
   c.drawImage(mapBG,-60,-60,1320,1320);
   c.fillStyle='#3fd99a';for(const g of GARAGES)c.fillRect(g.x-5,g.z-5,10,10);
   if(JOB){const tx=JOB.stage==='pickup'?JOB.px:JOB.dx,tz=JOB.stage==='pickup'?JOB.pz:JOB.dz;c.fillStyle=JOB.stage==='pickup'?'#4db8ff':'#ffc83d';c.beginPath();c.arc(tx,tz,7,0,7);c.fill()}
@@ -2106,161 +2111,234 @@ function drawFullMap(){
   c.save();c.translate(X(P.x),X(P.z));c.rotate(-P.h+Math.PI);c.fillStyle='#fff';c.beginPath();c.moveTo(0,-9);c.lineTo(-6,8);c.lineTo(0,4);c.lineTo(6,8);c.closePath();c.fill();c.restore();
 }
 
-/* ---------- menus ---------- */
-let menuTab='quetes',garTab='boutique';
+/* ---------- téléphone : appli de livraison fictive « Frimbo » (pause, téléphone, garage, réglages) ---------- */
+const PH_TABS=[['quetes','Commandes','Commandes','<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h8v14H6z"/><path d="M8 7h4M8 10h4M8 13h2"/></svg>'],['chat','Messages','Messages','<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4h14v9H8l-4 3v-3H3z"/></svg>'],['carte','Courses','Courses','<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M10 17.5s5.5-5.2 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4 5.5 9.2 5.5 9.2z"/><circle cx="10" cy="8.3" r="2"/></svg>'],['compte','Compte','Portefeuille','<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h12.5a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 1-1.5 1.5H3z"/><path d="M13 11h3"/></svg>'],['atelier','Atelier','Atelier','<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12.5 3.5a4 4 0 0 0-3.9 5.2L3.8 14.5a1.7 1.7 0 0 0 2.4 2.4l5.8-4.8a4 4 0 0 0 5.2-3.9l-2.2 1.2-2.3-.6-.6-2.3z"/></svg>']];
+function showPhone(mode,tab){
+  phoneMode=mode;if(tab)menuTab=tab;phSet=false;
+  $('#ovPhone').hidden=false;document.body.classList.add('phone-open');renderPhone();
+}
+function hidePhone(){
+  $('#ovPhone').hidden=true;document.body.classList.remove('phone-open');
+  if(GAME.state==='menu2'||GAME.state==='phone'||GAME.state==='garage')GAME.state='play';
+  phoneMode='';phSet=false;renderNavigationHud();saveNow();
+}
 function openMenu(tab){
   if(GAME.state!=='play'&&GAME.state!=='menu2')return;
-  GAME.state='menu2';menuTab=tab||menuTab;$('#ovMenu').hidden=false;renderMenu();
+  GAME.state='menu2';showPhone('pause',tab);
 }
-function closeMenu(){$('#ovMenu').hidden=true;if(GAME.state==='menu2')GAME.state='play'}
-function renderMenu(){
-  const tabs=[['quetes','Quêtes'],['carte','Carte'],['reglages','Réglages']];
-  $('#menuTabs').innerHTML=tabs.map(t=>`<button class="tab ${t[0]===menuTab?'on':''}" data-t="${t[0]}">${t[1]}</button>`).join('');
-  const b=$('#menuBody');
-  if(menuTab==='quetes'){
-    const dl=DAYLEN-((SV.time||0)%DAYLEN),wl=(7-dayNum()%7-1)*DAYLEN+dl;
-    b.innerHTML=`<div class="row2"><div><h3>Quotidiennes <span class="fine mono">· jour ${dayNum()+1} · reset dans ${Math.floor(dl/60)}:${String(Math.floor(dl%60)).padStart(2,'0')}</span></h3>${questRows(SV.daily)}</div><div><h3>Hebdomadaires <span class="fine mono">· reset dans ${Math.floor(wl/60)} min</span></h3>${questRows(SV.weekly)}</div></div><p class="fine">Un jour dure 6 minutes de jeu, une semaine 7 jours. Les récompenses sont versées automatiquement.</p>`;
-  }else if(menuTab==='carte'){
-    b.innerHTML='<canvas id="fullMap" width="640" height="640"></canvas><div class="legend"><span>⬜ Toi</span><span style="color:var(--green)">■ Garage</span><span style="color:var(--accent)">● Colis</span><span style="color:var(--gold)">● Livraison</span></div>'+
-      '<div class="legend">'+Object.values(DISTRICTS).map(d=>`<span>${d.name} · ${d.limit} km/h</span>`).join('')+'</div>';drawFullMap();
-  }else if(menuTab==='aide'){
-    b.innerHTML=`<div class="keys"><span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / flèches</span><span>Conduire (accélérer, tourner, freiner et reculer)</span>
-    <span><kbd>Maj</kbd></span><span>Activer ou arrêter le wheelie ; accélérer pour lever l’avant, freiner pour le baisser</span>
-    <span><kbd>Espace</kbd></span><span>Frein arrière, pour déraper</span><span><kbd>E</kbd></span><span>Entrer dans un garage proche (boutique, atelier, recharge)</span>
-    <span><kbd>T</kbd></span><span>Téléphone : carte, livraisons, garages et trottinettes</span><span><kbd>C</kbd></span><span>Caméra 3e ou 1re personne (clic + glisser : tourner autour)</span><span><kbd>M</kbd></span><span>Carte de pause</span><span><kbd>N</kbd></span><span>Couper le son</span><span><kbd>Tab</kbd> / <kbd>Échap</kbd></span><span>Quêtes et pause</span></div>
-    <h3 style="margin-top:16px">Police</h3><p class="fine">Griller un feu rouge ou dépasser la limite de plus de 6 km/h devant une patrouille (rayon d’environ 55 m, sans mur entre vous) te fait rechercher. Reste hors de vue 15 secondes pour la semer.<br>Niveau 1 : 2 voitures. Niveau 2 : 3 voitures plus rapides. Niveau 3 : 4 voitures, 1 fourgon, 1 blindé et 1 hélicoptère. Si une unité te touche à faible vitesse, tu es arrêté et tu paies une amende de 50 €.</p>`;
-  }else{
-    b.innerHTML=`<p>Progression enregistrée dans ce navigateur.</p><div class="sp"><button class="btn ghost" id="btnMute">${muted?'Réactiver le son':'Couper le son'}</button><button class="btn gold" id="btnTestMoney">+1 000 € (test)</button><button class="btn ghost" id="btnReset">Effacer la progression</button></div><p class="fine">Le bouton de test ajoute 1 000 € à ta sauvegarde.</p><p class="fine" id="resetMsg"></p>`;
-  }
-}
-let resetArm=false;
-$('#menuTabs').addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t){menuTab=t.dataset.t;renderMenu()}});
-$('#menuBody').addEventListener('click',e=>{
-  if(e.target.id==='btnMute'){muted=!muted;renderMenu()}
-  if(e.target.id==='btnTestMoney'){SV.money+=1000;markSave();saveNow();renderMenu();toast('+1 000 € ajoutés (test)','good')}
-  if(e.target.id==='btnReset'){
-    if(!resetArm){resetArm=true;e.target.textContent='Confirmer l’effacement';$('#resetMsg').textContent='Clique encore une fois pour tout effacer.';setTimeout(()=>resetArm=false,4000)}
-    else{try{localStorage.removeItem(SAVE_KEY)}catch(err){}SV=defaultSave();ensureQuests();saveNow();const g=GARAGES[0];respawnAt(g.x+6,g.z+4,Math.PI/2);resetArm=false;renderMenu();toast('Progression effacée','dim')}
-  }
-});
-$('#menuClose').onclick=closeMenu;
-
-/* ---------- téléphone ---------- */
-let phoneApp='home';
-const PHONE_APPS={
-  carte:{title:'Cartes',icon:'🗺️'},
-  livraison:{title:'Livraisons',icon:'📦'},
-  trottinettes:{title:'Trottinettes',icon:'🛴'},
-  garage:{title:'Garages',icon:'🔧'}
-};
+function closeMenu(){hidePhone()}
 function openPhone(){
   if(GAME.state!=='play')return;
-  GAME.state='phone';phoneApp='home';$('#ovPhone').hidden=false;renderPhone();
+  GAME.state='phone';showPhone('phone');
 }
-function closePhone(){
-  $('#ovPhone').hidden=true;
-  if(GAME.state==='phone'){GAME.state='play';renderNavigationHud()}
-}
-function renderPhone(){
-  const body=$('#phoneBody');
-  const title=$('#phoneTitle');
-  const hour=Math.floor((GAME.clock/60)%24),minute=Math.floor(GAME.clock%60);
-  $('#phoneClock').textContent=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
-  if(phoneApp==='home'){
-    title.textContent='Téléphone';
-    body.innerHTML='<div class="phone-home">'+Object.entries(PHONE_APPS).map(([id,app])=>`<button class="phone-app" data-phone-app="${id}"><span class="phone-icon">${app.icon}</span><span>${app.title}</span></button>`).join('')+'</div>';
-  }else{
-    title.textContent=PHONE_APPS[phoneApp].title;
-    let content='';
-    if(phoneApp==='carte'){
-      content='<canvas id="fullMap" class="phone-map" width="640" height="640"></canvas><h3>Choisir une destination</h3><div class="phone-list">'+NAV_DESTINATIONS.map((d,i)=>{
-        const selected=navTarget&&navTarget.x===d.x&&navTarget.z===d.z;
-        return `<div class="phone-row"><div><strong>${d.name}</strong><div class="ds">${d.type==='garage'?'Garage · '+Math.round(Math.hypot(d.x-P.x,d.z-P.z))+' m':'Lieu · '+Math.round(Math.hypot(d.x-P.x,d.z-P.z))+' m'}</div></div><button class="btn sm ${selected?'ghost':''}" data-phone-dest="${i}">${selected?'Itinéraire actif':'Y aller'}</button></div>`;
-      }).join('')+'</div><div class="sp"><button class="btn ghost sm" data-phone-clear-nav>Effacer l’itinéraire</button></div>';
-    }else if(phoneApp==='livraison'){
-      if(JOB){
-        const target=JOB.stage==='pickup'?'Point de retrait':'Point de livraison';
-        const remaining=JOB.stage==='drop'?` · ${Math.ceil(JOB.time)} s restantes`:'';
-        content=`<div class="phone-status"><h3>Livraison en cours</h3><p>${target}${remaining}</p><p>Récompense : ${fmtEur(JOB.pay)} · ${Math.round(JOB.dist)} m</p></div><button class="btn gold" data-phone-cancel-job>Annuler la livraison</button>`;
-      }else{
-        content=`<div class="phone-status"><h3>Aucune livraison en cours</h3><p>Récupère un colis puis livre-le dans le temps imparti pour gagner de l’argent.</p><p>Livraisons terminées : ${SV.deliv}</p></div><button class="btn" data-phone-start-job>Lancer une livraison</button>`;
-      }
-    }else if(phoneApp==='trottinettes'){
-      const owned=SCOOTERS.filter(s=>SV.owned[s.id]);
-      content='<div class="phone-list">'+owned.map(s=>{
-        const current=SV.cur===s.id,o=SV.owned[s.id];
-        const speed=Math.round(indicatedKmh(statsOf(s.id,o.up).vmax));
-        return `<div class="phone-row"><div><strong>${s.name}${current?' · Équipée':''}</strong><div class="ds">${speed} km/h · Batterie ${Math.round(o.bat*100)} % · Autonomie ${s.range} km</div></div>${current?'<span class="tag ok">En cours</span>':`<button class="btn sm" data-phone-equip="${s.id}">Équiper</button>`}</div>`;
-      }).join('')+'</div><p class="fine">Les nouvelles trottinettes s’achètent dans la boutique d’un garage.</p>';
-    }else{
-      content='<div class="phone-list">'+GARAGES.map((g,i)=>{
-        const distance=Math.round(Math.hypot(P.x-g.x,P.z-g.z)),near=nearGarage()===g;
-        return `<div class="phone-row"><div><strong>${g.name}</strong><div class="ds">${distance} m${near?' · À proximité':''}</div></div><button class="btn sm ${near?'gold':''}" ${near?'data-phone-enter="'+i+'"':'data-phone-dest="'+i+'"'}>${near?'Entrer':'Y aller'}</button></div>`;
-      }).join('')+'</div>';
-    }
-    body.innerHTML='<div class="sp" style="margin:0 0 12px"><button class="btn ghost sm" data-phone-back>‹ Accueil</button></div>'+content;
-    if(phoneApp==='carte')drawFullMap();
-  }
-}
-$('#phoneBody').addEventListener('click',e=>{
-  const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.phoneApp){phoneApp=t.dataset.phoneApp;renderPhone()}
-  else if(t.hasAttribute('data-phone-back')){phoneApp='home';renderPhone()}
-  else if(t.dataset.phoneDest!==undefined){setNavDestination(NAV_DESTINATIONS[Number(t.dataset.phoneDest)]);renderPhone()}
-  else if(t.hasAttribute('data-phone-clear-nav')){navTarget=null;renderNavigationHud();toast('Itinéraire effacé','dim');renderPhone()}
-  else if(t.hasAttribute('data-phone-start-job')){startJob();renderPhone()}
-  else if(t.hasAttribute('data-phone-cancel-job')){cancelJob();renderPhone()}
-  else if(t.dataset.phoneEquip){
-    SV.cur=t.dataset.phoneEquip;curOwned().bat=1;rebuildPlayer();markSave();renderPhone();
-    toast(SC_BY_ID[SV.cur].name+' équipée','good');
-  }else if(t.dataset.phoneEnter!==undefined){
-    const g=GARAGES[Number(t.dataset.phoneEnter)];closePhone();openGarage(g);
-  }
-});
-$('#phoneClose').onclick=closePhone;
-$('#ovPhone').addEventListener('click',e=>{if(e.target===$('#ovPhone'))closePhone()});
-
-/* ---------- garage ---------- */
+function closePhone(){hidePhone()}
 function openGarage(g){
   if(GAME.state!=='play')return;
   GAME.state='garage';SV.garage=GARAGES.indexOf(g);curOwned().bat=1;markSave();
-  $('#garTitle').textContent=g.name;$('#ovGarage').hidden=false;renderGarage();
+  garageName=g.name;showPhone('garage','atelier');
 }
-function closeGarage(){$('#ovGarage').hidden=true;GAME.state='play';saveNow()}
+function closeGarage(){hidePhone()}
 function specBars(s){
   const st=statsOf(s.id,SV.owned[s.id]?SV.owned[s.id].up:{brake:0,tires:0,battery:0,screen:0,motor:0});
-  const r=(l,v,m,u)=>`<div class="spec"><span>${l}</span><div class="bar"><i style="width:${Math.min(100,v/m*100)}%;background:var(--accent)"></i></div><span class="v">${u}</span></div>`;
+  const r=(l,v,m,u)=>`<div class="spec"><span>${l}</span><div class="bar"><i style="width:${Math.min(100,v/m*100)}%;background:var(--lime)"></i></div><span class="v">${u}</span></div>`;
   const indicatedTop=indicatedKmh(st.vmax);
   return r('Vitesse',indicatedTop,120,Math.round(indicatedTop)+' km/h')+r('Accél.',st.acc,18,st.acc.toFixed(1))+r('Freinage',st.brake,44,st.brake.toFixed(1))+r('Autonomie',st.range,50,Math.round(st.range)+' km');
 }
-function renderGarage(){
-  $('#garMoney').textContent=fmtEur(SV.money);
-  const tabs=[['boutique','Boutique KUKIRIN'],['atelier','Atelier'],['repos','Garage']];
-  $('#garTabs').innerHTML=tabs.map(t=>`<button class="tab ${t[0]===garTab?'on':''}" data-g="${t[0]}">${t[1]}</button>`).join('');
-  const b=$('#garBody');
+function renderPhone(){
+  const hour=Math.floor((GAME.clock/60)%24),minute=Math.floor(GAME.clock%60);
+  $('#phoneClock').textContent=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
+  const tabName=(PH_TABS.find(t=>t[0]===menuTab)||PH_TABS[0])[2];
+  $('#phoneTitle').textContent=phSet?'Réglages':phoneMode==='pause'?'Pause':phoneMode==='garage'?garageName:tabName;
+  $('#phBack').hidden=!phSet;
+  $('#phoneSet').hidden=phSet;
+  $('#phoneTabs').hidden=phSet;
+  $('#phoneTabs').innerHTML=PH_TABS.map(([id,n,,ic])=>`<button type="button" class="ph-tab ${id===menuTab?'on':''}" data-t="${id}" aria-current="${id===menuTab?'page':'false'}">${ic}<span>${n}</span></button>`).join('');
+  let html;
+  if(phSet)html=settingsHTML();
+  else{
+    html=tabBody();
+    if(phoneMode==='pause')html=`<div class="ph-pausebar"><button type="button" class="btn sm" data-ph-resume>Retour au jeu</button><span class="fine">Échap ou Tab aussi</span></div>`+html;
+  }
+  const body=$('#phoneBody');body.innerHTML=html;
+  if(!phSet&&menuTab==='carte')drawFullMap();
+  if(!phSet&&menuTab==='chat')body.scrollTop=body.scrollHeight;
+}
+function tabBody(){
+  if(menuTab==='quetes')return questsView();
+  if(menuTab==='chat')return chatView();
+  if(menuTab==='carte')return routeView();
+  if(menuTab==='compte')return walletView();
+  return garageView();
+}
+function questsView(){
+  const dl=DAYLEN-((SV.time||0)%DAYLEN),wl=(7-dayNum()%7-1)*DAYLEN+dl;
+  const order=JOB
+    ?`<div class="ord"><div class="ord-h"><span class="lab">Commande en cours</span><span class="tag ok">${JOB.stage==='pickup'?'Retrait':'Livraison'}</span></div><p class="ord-t">${JOB.stage==='pickup'?'Point de retrait':'Point de livraison'}${JOB.stage==='drop'?' · '+Math.ceil(JOB.time)+' s':''}</p><p class="ord-p">Gain ${fmtEur(JOB.pay)} · ${Math.round(JOB.dist)} m</p><div><button type="button" class="btn ghost sm" data-ph-cancel-job>Annuler la commande</button></div></div>`
+    :`<div class="ord"><div class="ord-h"><span class="lab">Aucune commande</span></div><p class="ord-p">Récupère le colis, puis livre-le dans le temps imparti pour gagner de l’argent.</p><div><button type="button" class="btn" data-ph-start-job>Prendre une commande</button></div></div>`;
+  return order
+    +`<h3>Objectifs du jour <span class="fine mono">reset ${Math.floor(dl/60)}:${String(Math.floor(dl%60)).padStart(2,'0')}</span></h3>${questRows(SV.daily)}`
+    +`<h3>Objectifs de la semaine <span class="fine mono">reset dans ${Math.floor(wl/60)} min</span></h3>${questRows(SV.weekly)}`
+    +`<p class="fine">Un jour dure 6 minutes de jeu, une semaine 7 jours. Les récompenses sont versées automatiquement.</p>`;
+}
+function chatView(){
+  return `<div class="chat">${CHAT.map(m=>`<div class="bubble ${m.kind||''}"><b>${m.who}</b>${m.txt}</div>`).join('')}</div><p class="fine">Les messages du dispatch arrivent pendant la partie : commandes, police, objectifs.</p>`;
+}
+function routeView(){
+  const near=nearGarage();
+  const rows=NAV_DESTINATIONS.map((d,i)=>{
+    const sel=navTarget&&navTarget.x===d.x&&navTarget.z===d.z,dist=Math.round(Math.hypot(d.x-P.x,d.z-P.z));
+    const isNear=!!near&&d.type==='garage'&&near.x===d.x&&near.z===d.z;
+    const btn=isNear?`<button type="button" class="btn sm gold" data-ph-enter="${d.garageIndex}">Entrer</button>`:`<button type="button" class="btn sm ${sel?'ghost':''}" data-ph-dest="${i}">${sel?'Itinéraire actif':'Y aller'}</button>`;
+    return `<div class="ride"><div><strong>${d.name}</strong><div class="ds">${d.type==='garage'?'Garage':'Lieu'} · ${dist} m${isNear?' · à proximité':''}</div></div>${btn}</div>`;
+  }).join('');
+  return `<canvas id="fullMap" class="ph-map" width="640" height="640"></canvas>`
+    +`<div class="legend"><span>Flèche blanche : toi</span><span style="color:var(--ok)">■ Garage</span><span style="color:var(--amber)">● Livraison</span><span style="color:#4db8ff">● Colis</span></div>`
+    +`<h3>Destinations</h3><div class="ride-list">${rows}</div>`
+    +`<div class="sp"><button type="button" class="btn ghost sm" data-ph-clear-nav>Effacer l’itinéraire</button></div>`
+    +`<h3>Quartiers</h3><div class="legend">${Object.values(DISTRICTS).map(d=>`<span>${d.name} · ${d.limit} km/h</span>`).join('')}</div>`;
+}
+function walletView(){
+  const o=curOwned(),sc=SC_BY_ID[SV.cur];
+  const rows=[['Livraisons terminées',SV.deliv],['Distance parcourue',fmtKm(SV.km)],['Arrestations',SV.busted],['Fuites réussies',SV.escapes],['Trottinette',sc.name],['Batterie',Math.round(o.bat*100)+' %']];
+  return `<div class="wallet-card"><span class="lab">Solde</span><div class="balance">${fmtEur(SV.money)}</div></div>`
+    +`<div class="ticket"><div class="tk-h">Frimbo · relevé de compte</div>${rows.map(r=>`<div class="tk-r"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}<div class="tk-note">Merci de ta livraison</div></div>`;
+}
+function garageView(){
+  const subs=[['boutique','Boutique'],['atelier','Atelier'],['repos','Repos']];
+  if(phoneMode!=='garage'){
+    const owned=SCOOTERS.filter(s=>SV.owned[s.id]);
+    return `<p class="fine">Achats et améliorations : dans un garage. Tu peux équiper une trottinette que tu possèdes.</p>`
+      +`<div class="shop">${owned.map(s=>{const cur=SV.cur===s.id;return `<div class="item ${cur?'cur':''}"><div class="nm"><span>${s.name}</span><span class="sw" style="background:${SV.owned[s.id].color}"></span></div>${specBars(s)}<div style="display:flex;justify-content:flex-end">${cur?'<span class="tag ok">Équipée</span>':`<button type="button" class="btn sm" data-eq="${s.id}">Équiper</button>`}</div></div>`}).join('')}</div>`;
+  }
+  const head=`<div class="subtabs">${subs.map(t=>`<button type="button" class="tab ${t[0]===garTab?'on':''}" data-g="${t[0]}">${t[1]}</button>`).join('')}</div><div class="price">Solde ${fmtEur(SV.money)}</div>`;
   if(garTab==='boutique'){
-    b.innerHTML='<div class="grid">'+SCOOTERS.map(s=>{
+    return head+`<div class="shop">`+SCOOTERS.map(s=>{
       const own=SV.owned[s.id],cur=SV.cur===s.id;
-      return `<div class="item ${cur?'cur':''}"><div class="nm"><span>${s.name}</span><span class="sw" style="background:${own?own.color:s.color}"></span></div><div class="ds">${s.desc}</div>${specBars(s)}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">${own?(cur?'<span class="tag ok">Équipée</span>':'<span class="tag">Possédée</span>'):`<span class="price">${fmtEur(s.price)}</span>`}${own?(cur?'':`<button class="btn sm" data-eq="${s.id}">Équiper</button>`):`<button class="btn sm gold" data-buy="${s.id}" ${SV.money<s.price?'disabled':''}>Acheter</button>`}</div></div>`}).join('')+'</div>';
-  }else if(garTab==='atelier'){
+      return `<div class="item ${cur?'cur':''}"><div class="nm"><span>${s.name}</span><span class="sw" style="background:${own?own.color:s.color}"></span></div><div class="ds">${s.desc}</div>${specBars(s)}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">${own?(cur?'<span class="tag ok">Équipée</span>':'<span class="tag">Possédée</span>'):`<span class="price">${fmtEur(s.price)}</span>`}${own?(cur?'':`<button type="button" class="btn sm" data-eq="${s.id}">Équiper</button>`):`<button type="button" class="btn sm gold" data-buy="${s.id}" ${SV.money<s.price?'disabled':''}>Acheter</button>`}</div></div>`;
+    }).join('')+`</div>`;
+  }
+  if(garTab==='atelier'){
     const sc=SC_BY_ID[SV.cur],o=curOwned();
-    b.innerHTML=`<div class="row2"><div><h3>${sc.name}</h3>${specBars(sc)}<h3 style="margin-top:14px">Peinture</h3><div class="swatches">${PAINTS.map(c=>`<button data-paint="${c}" class="${o.color===c?'on':''}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('')}</div></div><div class="ups">${UPS.map(u=>{const l=o.up[u.k],max=l>=3,cost=max?0:upCost(sc,u.k,l);
-      return `<div class="up"><div><div style="font:700 18px/1 var(--display);letter-spacing:.08em;text-transform:uppercase">${u.name}${max?'':' · '+u.lv[l]}</div><div class="pips">${[0,1,2].map(i=>`<i class="${i<l?'on':''}"></i>`).join('')}</div><div class="fine">${u.fx}</div></div>${max?'<span class="tag ok">Max</span>':`<button class="btn sm gold" data-up="${u.k}" ${SV.money<cost?'disabled':''}>${fmtEur(cost)}</button>`}</div>`}).join('')}</div></div>`;
-  }else{
-    const o=curOwned();
-    b.innerHTML=`<div class="item" style="max-width:480px"><div class="nm"><span>${SC_BY_ID[SV.cur].name}</span><span class="tag ok">Batterie ${Math.round(o.bat*100)} %</span></div><div class="ds">La batterie est rechargée à chaque passage au garage. Ton dernier garage visité est ton point de retour après une arrestation.</div><div class="ds mono">Livraisons : ${SV.deliv} · Distance : ${fmtKm(SV.km)} · Arrestations : ${SV.busted} · Fuites réussies : ${SV.escapes}</div></div>`;
+    return head+`<div class="item"><div class="nm"><span>${sc.name}</span></div>${specBars(sc)}</div>`
+      +`<h3>Peinture</h3><div class="swatches">${PAINTS.map(c=>`<button type="button" data-paint="${c}" class="${o.color===c?'on':''}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('')}</div>`
+      +`<h3>Améliorations</h3><div class="ups">${UPS.map(u=>{const l=o.up[u.k],max=l>=3,cost=max?0:upCost(sc,u.k,l);
+        return `<div class="up"><div><div class="nm2">${u.name}${max?'':' · '+u.lv[l]}</div><div class="pips">${[0,1,2].map(i=>`<i class="${i<l?'on':''}"></i>`).join('')}</div><div class="fine">${u.fx}</div></div>${max?'<span class="tag ok">Max</span>':`<button type="button" class="btn sm gold" data-up="${u.k}" ${SV.money<cost?'disabled':''}>${fmtEur(cost)}</button>`}</div>`;
+      }).join('')}</div>`;
+  }
+  const o=curOwned();
+  return head+`<div class="ticket"><div class="tk-h">${garageName} · recharge</div>`
+    +`<div class="tk-r"><span>Trottinette</span><span>${SC_BY_ID[SV.cur].name}</span></div>`
+    +`<div class="tk-r"><span>Batterie</span><span>${Math.round(o.bat*100)} %</span></div>`
+    +`<div class="tk-r"><span>Livraisons</span><span>${SV.deliv}</span></div>`
+    +`<div class="tk-r"><span>Distance</span><span>${fmtKm(SV.km)}</span></div>`
+    +`<div class="tk-note">La batterie est rechargée à chaque passage. Ce garage est ton point de retour après une arrestation.</div></div>`;
+}
+function settingsHTML(){
+  if(!QS)return '<p class="fine">Réglages indisponibles : ressource non chargée.</p>';
+  const Q=QS.Q,guide=document.documentElement.dataset.guide;
+  const seg=(k,opts,cur)=>`<div class="seg">${opts.map(([v,n])=>`<button type="button" class="${String(cur)===String(v)?'on':''}" data-q="${k}" data-v="${v}" aria-pressed="${String(cur)===String(v)}">${n}</button>`).join('')}</div>`;
+  return `<div class="ph-set">`
+    +`<h3>Image</h3>`
+    +`<div class="set-row"><span>Qualité</span>${seg('mode',[['auto','Auto'],['haut','Haute'],['moyen','Moyenne'],['bas','Basse']],Q.mode)}</div>`
+    +`<div class="set-row"><span>Distance d’affichage</span>${seg('dist',[['court','Courte'],['normal','Normale'],['long','Longue']],Q.dist)}</div>`
+    +`<div class="set-row"><span>Ombres</span>${seg('shadows',[['1','Oui'],['0','Non']],Q.shadows?'1':'0')}</div>`
+    +`<div class="set-row"><span>Petits détails</span>${seg('small',[['1','Oui'],['0','Non']],Q.small?'1':'0')}</div>`
+    +`<div class="set-row"><span>Images par seconde</span>${seg('fps30',[['0','60'],['1','30']],Q.fps30?'1':'0')}</div>`
+    +(guide?`<div class="set-row"><span>Guidage</span>${seg('guide',[['haut','Flèche en haut'],['sol','Tracé au sol'],['both','Les deux'],['none','Rien']],Q.guide)}</div>`:'')
+    +`<h3>Son</h3><div class="set-row"><span>Son</span><div class="seg"><button type="button" data-act="mute">${muted?'Réactiver le son':'Couper le son'}</button></div></div>`
+    +`<h3>Commandes</h3><div class="keys">`
+    +`<span><kbd>Z</kbd> <kbd>S</kbd> <kbd>Q</kbd> <kbd>D</kbd></span><span>Conduire</span>`
+    +`<span><kbd>Maj</kbd></span><span>Wheelie</span>`
+    +`<span><kbd>Espace</kbd></span><span>Frein arrière</span>`
+    +`<span><kbd>C</kbd></span><span>Caméra</span>`
+    +`<span><kbd>M</kbd></span><span>Carte</span>`
+    +`<span><kbd>E</kbd></span><span>Garage</span>`
+    +`<span><kbd>T</kbd></span><span>Téléphone</span>`
+    +`<span><kbd>Échap</kbd> <kbd>Tab</kbd></span><span>Pause, commandes</span>`
+    +`</div>`
+    +`<h3>Compte de test</h3><div class="seg"><button type="button" data-act="money">+1 000 € (test)</button><button type="button" data-act="reset">Effacer la progression</button></div>`
+    +`<p class="fine" id="resetMsg"></p></div>`;
+}
+function refreshSettings(){
+  if(phSet&&!$('#ovPhone').hidden)renderPhone();
+  if(!$('#startPage').hidden&&startPage==='set')$('#startSet').innerHTML=settingsHTML();
+}
+function onSettingsClick(e){
+  if(!QS)return;
+  const q=e.target.closest('[data-q]'),a=e.target.closest('[data-act]');
+  if(q){
+    const k=q.dataset.q,v=q.dataset.v,Q=QS.Q;
+    if(k==='mode'||k==='dist'||k==='guide')Q[k]=v;
+    else if(k==='shadows'||k==='small')Q[k]=v==='1';
+    else Q.fps30=v==='1';
+    QS.save();dispatchEvent(new CustomEvent('gamesettings',{detail:{...Q}}));
+  }else if(a){
+    if(a.dataset.act==='mute')muted=!muted;
+    else if(a.dataset.act==='money'){SV.money+=1000;markSave();saveNow();toast('+1 000 € ajoutés (test)','good')}
+    else if(a.dataset.act==='reset'){
+      if(!resetArm){resetArm=true;a.textContent='Confirmer l’effacement';const m=$('#resetMsg');if(m)m.textContent='Clique encore une fois pour tout effacer.';setTimeout(()=>{resetArm=false},4000);return}
+      try{localStorage.removeItem(SAVE_KEY)}catch(err){}SV=defaultSave();ensureQuests();saveNow();
+      const g=GARAGES[0];respawnAt(g.x+6,g.z+4,Math.PI/2);resetArm=false;toast('Progression effacée','dim');
+    }
+  }else return;
+  refreshSettings();
+}
+function phoneClick(e){
+  const t=e.target.closest('button');if(!t)return;
+  const d=t.dataset;
+  if(t.id==='phoneClose'){hidePhone();return}
+  if(t.id==='phoneSet'){phSet=true;renderPhone();return}
+  if(t.id==='phBack'){phSet=false;renderPhone();return}
+  if(d.t!==undefined){menuTab=d.t;phSet=false;renderPhone();return}
+  if(d.g!==undefined){garTab=d.g;renderPhone();return}
+  if(d.q!==undefined||d.act!==undefined){onSettingsClick(e);return}
+  if(t.hasAttribute('data-ph-resume')){closeMenu();return}
+  if(t.hasAttribute('data-ph-start-job')){startJob();renderPhone();return}
+  if(t.hasAttribute('data-ph-cancel-job')){cancelJob();renderPhone();return}
+  if(d.phDest!==undefined){setNavDestination(NAV_DESTINATIONS[Number(d.phDest)]);renderPhone();return}
+  if(t.hasAttribute('data-ph-clear-nav')){navTarget=null;renderNavigationHud();toast('Itinéraire effacé','dim');renderPhone();return}
+  if(d.phEnter!==undefined){hidePhone();openGarage(GARAGES[Number(d.phEnter)]);return}
+  if(d.eq!==undefined){SV.cur=d.eq;curOwned().bat=1;rebuildPlayer();markSave();renderPhone();return}
+  if(d.buy!==undefined){
+    const s=SC_BY_ID[d.buy];
+    if(SV.money>=s.price){SV.money-=s.price;SV.owned[s.id]={up:{brake:0,tires:0,battery:0,screen:0,motor:0},color:s.color,bat:1};SV.cur=s.id;rebuildPlayer();beep(880,0.15,'triangle',0.08);toast(s.name+' achetée !','good')}
+    markSave();renderPhone();return;
+  }
+  if(d.paint!==undefined){curOwned().color=d.paint;if(playerMesh)playerMesh.userData.accent.color.set(d.paint);markSave();renderPhone();return}
+  if(d.up!==undefined){
+    const sc=SC_BY_ID[SV.cur],o=curOwned(),l=o.up[d.up],c=upCost(sc,d.up,l);
+    if(l<3&&SV.money>=c){SV.money-=c;o.up[d.up]++;beep(700,0.12,'triangle',0.08)}
+    markSave();renderPhone();return;
   }
 }
-$('#garTabs').addEventListener('click',e=>{const t=e.target.closest('[data-g]');if(t){garTab=t.dataset.g;renderGarage()}});
-$('#garBody').addEventListener('click',e=>{
-  const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.buy){const s=SC_BY_ID[t.dataset.buy];if(SV.money>=s.price){SV.money-=s.price;SV.owned[s.id]={up:{brake:0,tires:0,battery:0,screen:0,motor:0},color:s.color,bat:1};SV.cur=s.id;rebuildPlayer();beep(880,0.15,'triangle',0.08);toast(s.name+' achetée !','good')}}
-  else if(t.dataset.eq){SV.cur=t.dataset.eq;curOwned().bat=1;rebuildPlayer()}
-  else if(t.dataset.paint){curOwned().color=t.dataset.paint;playerMesh.userData.accent.color.set(t.dataset.paint)}
-  else if(t.dataset.up){const sc=SC_BY_ID[SV.cur],o=curOwned(),l=o.up[t.dataset.up],c=upCost(sc,t.dataset.up,l);if(l<3&&SV.money>=c){SV.money-=c;o.up[t.dataset.up]++;beep(700,0.12,'triangle',0.08)}}
-  markSave();renderGarage();
+$('#phone').addEventListener('click',phoneClick);
+$('#ovPhone').addEventListener('click',e=>{if(e.target===$('#ovPhone')&&phoneMode==='phone')hidePhone()});
+let startPage='home';
+function keysHTML(){
+  return '<div class="keys keys-page">'
+    +'<span><kbd>Z</kbd> <kbd>S</kbd> <kbd>Q</kbd> <kbd>D</kbd></span><span>Accélérer, freiner, tourner</span>'
+    +'<span><kbd>Maj</kbd></span><span>Wheelie : lève l’avant ; accélère pour monter, freine pour le reposer</span>'
+    +'<span><kbd>Espace</kbd></span><span>Frein arrière : en virage, la roue arrière décroche</span>'
+    +'<span><kbd>E</kbd></span><span>Garage : boutique, atelier, repos</span>'
+    +'<span><kbd>T</kbd></span><span>Ouvrir le téléphone</span>'
+    +'<span><kbd>C</kbd></span><span>Caméra 3e ou 1re personne</span>'
+    +'<span><kbd>M</kbd></span><span>Carte (onglet Courses)</span>'
+    +'<span><kbd>Tab</kbd></span><span>Commandes et aide</span>'
+    +'<span><kbd>Échap</kbd></span><span>Pause</span>'
+    +'</div><p class="fine">Fan game non officiel. Les caractéristiques des trottinettes sont ajustées pour le jeu.</p>';
+}
+function showStartPage(p){
+  startPage=p;const home=p==='home';
+  $('#startHome').hidden=!home;$('#startPage').hidden=home;
+  if(!home){$('#startTitle').textContent=p==='set'?'Réglages':'Commandes';$('#startSet').innerHTML=p==='set'?settingsHTML():keysHTML()}
+}
+$('#ovStart').addEventListener('click',e=>{
+  const sp=e.target.closest('[data-start-page]');
+  if(sp){showStartPage(sp.dataset.startPage);return}
+  if(e.target.closest('#startSet')&&e.target.closest('[data-q],[data-act]'))onSettingsClick(e);
 });
-$('#garClose').onclick=closeGarage;
+$('#pauseBtn').onclick=()=>openMenu('quetes');
+$('#startClock').textContent=(()=>{const n=new Date();return String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')})();
 $('#bustBtn').onclick=()=>{$('#ovBusted').hidden=true;GAME.state='play'};
 
 function rebuildPlayer(){
@@ -2432,11 +2510,13 @@ function boot(){
   for(let i=0;i<2;i++)spawnCop('cop','patrol');
   ensureQuests();
   playerMesh.visible=false;
-  const had=hasSave();
+  const had=hasSave();document.documentElement.classList.add('start-on');
+  {const st=[['Solde',fmtEur(SV.money)],['Livraisons terminées',String(SV.deliv)]];if(SV.km>0)st.push(['Distance totale',fmtKm(SV.km)]);
+   $('#startStats').innerHTML=st.map(r=>`<div class="stat"><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('')}
   const b=$('#startBtns');
-  b.innerHTML=`<button class="btn" id="btnPlay">${had?'Continuer':'Jouer'}</button>`+(had?'<button class="btn ghost" id="btnNew">Nouvelle partie</button>':'');
+  b.innerHTML=`<button class="btn" id="btnPlay">Jouer</button>`+(had?'<button class="btn ghost" id="btnNew">Nouvelle partie</button>':'');
   const startGame=()=>{
-    initAudio();$('#ovStart').hidden=true;$('#hud').hidden=false;playerMesh.visible=true;
+    initAudio();$('#ovStart').hidden=true;document.documentElement.classList.remove('start-on');$('#hud').hidden=false;playerMesh.visible=true;
     const g=GARAGES[SV.garage||0];respawnAt(g.x+6,g.z+4,Math.PI/2);camInit=false;GAME.state='play';saveNow();
   };
   $('#btnPlay').onclick=startGame;
