@@ -2,7 +2,7 @@
 
 Jeu 3D de trottinette électrique en ville : livraisons, quêtes et garage.
 
-**▶ Démo en ligne : [https://yoannservices.github.io/kukirin/](https://yoannservices.github.io/kukirin/)**
+**▶ Démo en ligne : [https://yoannservices.github.io/dernier-colis/](https://yoannservices.github.io/dernier-colis/)**
 
 ## Fonctionnalités
 
@@ -34,7 +34,7 @@ Aucune installation : ouvrez `index.html` dans un navigateur, ou servez le dossi
 npx --yes http-server . -p 5180 -c-1 -o
 ```
 
-puis http://localhost:5180/loisirs/kukirin/
+puis http://localhost:5180/loisirs/dernier-colis/
 
 ## Structure
 
