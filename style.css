@@ -223,3 +223,6 @@ html.ui-mini:not(.start-on) .ui-bar{visibility:hidden;opacity:0;pointer-events:n
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* ---------- 2026-12-11 : sombre, calme, élégant ---------- */
+:root{--accent:#a5bfd0;--ok:#a5bfd0;--screen:#0f1114;--surf:#171a1f;--surf2:#1d2127}
