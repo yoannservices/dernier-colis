@@ -226,3 +226,7 @@ html.ui-mini:not(.start-on) .ui-bar{visibility:hidden;opacity:0;pointer-events:n
 
 /* ---------- 2026-12-11 : sombre, calme, élégant ---------- */
 :root{--accent:#a5bfd0;--ok:#a5bfd0;--screen:#0f1114;--surf:#171a1f;--surf2:#1d2127}
+
+/* ---------- 2026-12-11 : affichage en jeu allégé ---------- */
+#hk-compass{display:none!important}
+#hud .hud-tl,#hud .hud-tr,#speedBox,#prompt{background:rgba(10,12,16,.55)!important;border-color:transparent!important;box-shadow:none!important;border-radius:12px}
